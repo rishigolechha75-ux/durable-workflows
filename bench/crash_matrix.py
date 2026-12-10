@@ -247,7 +247,7 @@ def plot(report: Dict, path: str = "reports/crash_matrix.png") -> None:
     ax.set_yticks(list(ys), names)
     ax.invert_yaxis()
     ax.set_xlabel("single-crash scenarios (every crash point enumerated)")
-    ax.legend(frameon=False, loc="lower right")
+    ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=2)
     ax.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
     fig.savefig(path, dpi=130)
