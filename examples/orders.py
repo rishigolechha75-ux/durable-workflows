@@ -54,15 +54,16 @@ def ship(actx, order_id: str, address: str) -> str:
 def order(ctx, req: dict):
     """Saga with compensation. Returns a summary dict."""
     oid, qty, amount = req["order_id"], req["qty"], req["amount"]
-    reservation = yield ctx.activity("reserve_stock", oid, qty, retry=FAST_RETRY)
-    charge = yield ctx.activity("charge_card", oid, amount, retry=FAST_RETRY)
+    opts = {"retry": FAST_RETRY, "timeout": req.get("activity_timeout", 30.0)}
+    reservation = yield ctx.activity("reserve_stock", oid, qty, **opts)
+    charge = yield ctx.activity("charge_card", oid, amount, **opts)
     yield ctx.sleep(req.get("delay", 1.0))
     try:
-        tracking = yield ctx.activity("ship", oid, req.get("address", "home"), retry=FAST_RETRY)
+        tracking = yield ctx.activity("ship", oid, req.get("address", "home"), **opts)
     except ActivityFailure as exc:
         yield ctx.gather(
-            ctx.activity("refund", oid, amount, retry=FAST_RETRY),
-            ctx.activity("release_stock", oid, qty, retry=FAST_RETRY),
+            ctx.activity("refund", oid, amount, **opts),
+            ctx.activity("release_stock", oid, qty, **opts),
         )
         return {"status": "compensated", "reason": exc.message}
     return {"status": "shipped", "reservation": reservation, "charge": charge, "tracking": tracking}

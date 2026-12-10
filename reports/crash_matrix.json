@@ -1,0 +1,153 @@
+{
+  "workflow": "order saga (reserve -> charge -> durable timer -> ship)",
+  "approaches": {
+    "restart": {
+      "scenarios": 6,
+      "completed_correctly": 1,
+      "scenarios_with_duplicates": 5,
+      "duplicate_effects": 9,
+      "lost_effects": 0,
+      "raw_calls": 27
+    },
+    "checkpoint": {
+      "scenarios": 9,
+      "completed_correctly": 6,
+      "scenarios_with_duplicates": 3,
+      "duplicate_effects": 3,
+      "lost_effects": 0,
+      "raw_calls": 30
+    },
+    "engine [shipped]": {
+      "scenarios": 12,
+      "completed_correctly": 9,
+      "scenarios_with_duplicates": 3,
+      "duplicate_effects": 3,
+      "lost_effects": 0,
+      "raw_calls": 39
+    },
+    "engine+idem [shipped]": {
+      "scenarios": 12,
+      "completed_correctly": 12,
+      "scenarios_with_duplicates": 0,
+      "duplicate_effects": 0,
+      "lost_effects": 0,
+      "raw_calls": 39
+    },
+    "engine [compensated]": {
+      "scenarios": 17,
+      "completed_correctly": 13,
+      "scenarios_with_duplicates": 4,
+      "duplicate_effects": 4,
+      "lost_effects": 0,
+      "raw_calls": 72
+    },
+    "engine+idem [compensated]": {
+      "scenarios": 17,
+      "completed_correctly": 17,
+      "scenarios_with_duplicates": 0,
+      "duplicate_effects": 0,
+      "lost_effects": 0,
+      "raw_calls": 72
+    }
+  },
+  "per_crash_point": {
+    "engine [shipped]": {
+      "activity.after_claim": {
+        "scenarios": 3,
+        "duplicates": 0
+      },
+      "activity.after_execute": {
+        "scenarios": 3,
+        "duplicates": 3
+      },
+      "decision.before_commit": {
+        "scenarios": 5,
+        "duplicates": 0
+      },
+      "timer.before_fire": {
+        "scenarios": 1,
+        "duplicates": 0
+      }
+    },
+    "engine+idem [shipped]": {
+      "activity.after_claim": {
+        "scenarios": 3,
+        "duplicates": 0
+      },
+      "activity.after_execute": {
+        "scenarios": 3,
+        "duplicates": 0
+      },
+      "decision.before_commit": {
+        "scenarios": 5,
+        "duplicates": 0
+      },
+      "timer.before_fire": {
+        "scenarios": 1,
+        "duplicates": 0
+      }
+    },
+    "engine [compensated]": {
+      "activity.after_claim": {
+        "scenarios": 5,
+        "duplicates": 0
+      },
+      "activity.after_execute": {
+        "scenarios": 4,
+        "duplicates": 4
+      },
+      "decision.before_commit": {
+        "scenarios": 7,
+        "duplicates": 0
+      },
+      "timer.before_fire": {
+        "scenarios": 1,
+        "duplicates": 0
+      }
+    },
+    "engine+idem [compensated]": {
+      "activity.after_claim": {
+        "scenarios": 5,
+        "duplicates": 0
+      },
+      "activity.after_execute": {
+        "scenarios": 4,
+        "duplicates": 0
+      },
+      "decision.before_commit": {
+        "scenarios": 7,
+        "duplicates": 0
+      },
+      "timer.before_fire": {
+        "scenarios": 1,
+        "duplicates": 0
+      }
+    }
+  },
+  "random_fuzz": {
+    "config": {
+      "seeds": 200,
+      "workflows_per_run": 5,
+      "p_crash_per_point": 0.08,
+      "max_crashes_per_run": 4
+    },
+    "results": {
+      "engine": {
+        "runs": 200,
+        "workflows": 1000,
+        "total_crashes": 716,
+        "workflows_correct": 806,
+        "duplicate_effects": 196,
+        "lost_effects": 0
+      },
+      "engine+idem": {
+        "runs": 200,
+        "workflows": 1000,
+        "total_crashes": 716,
+        "workflows_correct": 1000,
+        "duplicate_effects": 0,
+        "lost_effects": 0
+      }
+    }
+  }
+}

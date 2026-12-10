@@ -38,3 +38,26 @@ class FaultInjector:
         ):
             self.fired = True
             raise SimulatedCrash(point, self.hits[point])
+
+
+class RandomFaultInjector(FaultInjector):
+    """Crash with probability `p` at every hit, at most `max_crashes` times in total.
+
+    The same instance is shared by successive "processes" in a fuzz run so the
+    crash budget spans restarts.
+    """
+
+    def __init__(self, seed: int, p: float, max_crashes: int = 3):
+        super().__init__(None)
+        import random
+
+        self.rng = random.Random(seed)
+        self.p = p
+        self.max_crashes = max_crashes
+        self.crashes = 0
+
+    def hit(self, point: str) -> None:
+        self.hits[point] += 1
+        if self.crashes < self.max_crashes and self.rng.random() < self.p:
+            self.crashes += 1
+            raise SimulatedCrash(point, self.hits[point])
