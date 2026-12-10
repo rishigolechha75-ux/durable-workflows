@@ -1,0 +1,62 @@
+{
+  "workflow": "order saga, 3 activities + 50 ms durable timer each",
+  "machine": "Apple M5 laptop, SQLite WAL synchronous=FULL, Python 3.11",
+  "results": [
+    {
+      "workflows": 2000,
+      "worker_processes": 1,
+      "kill_every_s": 0.0,
+      "sigkills": 0,
+      "elapsed_s": 3.601,
+      "workflows_per_s": 555.41,
+      "workflows_correct": 2000,
+      "duplicate_effects": 0,
+      "lost_effects": 0,
+      "raw_activity_calls": 6000,
+      "effects": 6000,
+      "events": 20000
+    },
+    {
+      "workflows": 2000,
+      "worker_processes": 2,
+      "kill_every_s": 0.0,
+      "sigkills": 0,
+      "elapsed_s": 4.067,
+      "workflows_per_s": 491.81,
+      "workflows_correct": 2000,
+      "duplicate_effects": 0,
+      "lost_effects": 0,
+      "raw_activity_calls": 6001,
+      "effects": 6000,
+      "events": 20000
+    },
+    {
+      "workflows": 2000,
+      "worker_processes": 4,
+      "kill_every_s": 0.0,
+      "sigkills": 0,
+      "elapsed_s": 4.023,
+      "workflows_per_s": 497.13,
+      "workflows_correct": 2000,
+      "duplicate_effects": 0,
+      "lost_effects": 0,
+      "raw_activity_calls": 6000,
+      "effects": 6000,
+      "events": 20000
+    },
+    {
+      "workflows": 2000,
+      "worker_processes": 4,
+      "kill_every_s": 0.1,
+      "sigkills": 54,
+      "elapsed_s": 5.446,
+      "workflows_per_s": 367.25,
+      "workflows_correct": 2000,
+      "duplicate_effects": 0,
+      "lost_effects": 0,
+      "raw_activity_calls": 6012,
+      "effects": 6000,
+      "events": 20000
+    }
+  ]
+}

@@ -227,8 +227,35 @@ def main(out: str = "reports/crash_matrix.json") -> Dict:
     return report
 
 
+def plot(report: Dict, path: str = "reports/crash_matrix.png") -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    names = list(report["approaches"])
+    dup = [report["approaches"][n]["duplicate_effects"] for n in names]
+    total = [report["approaches"][n]["scenarios"] for n in names]
+    ok = [report["approaches"][n]["completed_correctly"] for n in names]
+    fig, ax = plt.subplots(figsize=(9, 3.8))
+    ys = range(len(names))
+    ax.barh(ys, total, color="#d9d4c7", label="crash scenarios")
+    ax.barh(ys, ok, color="#1b7f6b", label="recovered correctly")
+    for y, d in zip(ys, dup):
+        ax.text(0.3, y, f"{d} duplicate effect(s)", va="center", fontsize=8,
+                color="white" if ok[y] > 3 else "#222")
+    ax.set_yticks(list(ys), names)
+    ax.invert_yaxis()
+    ax.set_xlabel("single-crash scenarios (every crash point enumerated)")
+    ax.legend(frameon=False, loc="lower right")
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(path, dpi=130)
+
+
 if __name__ == "__main__":
     rep = main()
+    plot(rep)
     for name, s in rep["approaches"].items():
         print(f"{name:<28} {s}")
     for name, s in rep["random_fuzz"]["results"].items():
