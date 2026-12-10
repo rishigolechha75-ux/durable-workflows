@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import threading
 from typing import Optional
 
 SCHEMA = """
@@ -28,10 +29,19 @@ class Ledger:
     def __init__(self, path: str, dedupe: bool = True):
         self.path = path
         self.dedupe = dedupe
-        self.conn = sqlite3.connect(path, timeout=30.0, isolation_level=None)
-        self.conn.execute("PRAGMA journal_mode=WAL")
-        self.conn.execute("PRAGMA busy_timeout=30000")
+        self._local = threading.local()
         self.conn.executescript(SCHEMA)
+
+    @property
+    def conn(self) -> sqlite3.Connection:
+        """One connection per thread (sqlite3 connections are not thread-safe)."""
+        c = getattr(self._local, "conn", None)
+        if c is None:
+            c = sqlite3.connect(self.path, timeout=30.0, isolation_level=None)
+            c.execute("PRAGMA journal_mode=WAL")
+            c.execute("PRAGMA busy_timeout=30000")
+            self._local.conn = c
+        return c
 
     def apply(self, kind: str, wf_id: str, amount: int, key: Optional[str]) -> int:
         """Record one call and (maybe) one effect atomically. Returns effect count for key."""

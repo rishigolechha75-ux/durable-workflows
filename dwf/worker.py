@@ -87,9 +87,9 @@ class Worker:
         rep.apply(events)
         try:
             new_events = rep.advance()
-        except NonDeterminismError as exc:
-            log.error("non-determinism in %s: %s", claim.wf_id, exc)
-            self.stats["nondeterminism"] += 1
+        except Exception as exc:  # NonDeterminismError or a bug such as yielding a non-command
+            log.error("cannot advance %s: %s", claim.wf_id, exc)
+            self.stats["nondeterminism" if isinstance(exc, NonDeterminismError) else "decision_error"] += 1
             # Leave the workflow running but parked: fixed code can resume it.
             self.store.release_decision(claim.wf_id, claim.token, retry_at=now + 5.0, error=error_dict(exc))
             return True
