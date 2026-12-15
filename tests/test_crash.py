@@ -1,8 +1,18 @@
 """Crash-recovery properties, checked at every enumerated crash point."""
 import pytest
 
-from bench.crash_matrix import engine_scenarios, run_engine, run_engine_fuzz, run_script, script_scenarios
-from dwf import CRASH_POINTS
+from bench.crash_matrix import (
+    ORDER,
+    drain,
+    engine_scenarios,
+    run_engine,
+    run_engine_fuzz,
+    run_script,
+    script_scenarios,
+)
+from dwf import CRASH_POINTS, Client, FakeClock, FaultInjector, SimulatedCrash, Store, Worker
+from examples.ledger import Ledger, set_ledger
+from examples.orders import registry
 
 
 @pytest.mark.parametrize("variant", ["shipped", "compensated"])
@@ -48,3 +58,42 @@ def test_checkpoint_script_with_idempotency_keys_is_also_correct(tmp_path):
     for i, sc in enumerate(script_scenarios(True)):
         r = run_script(tmp_path / f"ci{i}", sc, True, dedupe=True)
         assert r["duplicates"] == 0 and r["lost"] == 0, sc
+
+
+class _DieAfterShipping(FaultInjector):
+    """Kill the worker every time `ship` has executed but is not yet recorded."""
+
+    def __init__(self, ledger, wf_id):
+        super().__init__()
+        self.ledger, self.wf_id = ledger, wf_id
+
+    def hit(self, point):
+        super().hit(point)
+        effects = self.ledger.effects(self.wf_id)
+        if point == "activity.after_execute" and effects[-1][0] == "ship":
+            raise SimulatedCrash(point, self.hits[point])
+
+
+def test_crash_on_every_attempt_compensates_although_the_effect_happened(tmp_path):
+    """Known limit: after the last attempt is lost, "timed out" does not mean "did not happen".
+
+    Also a regression test: recording that final timeout makes the workflow runnable, so the
+    worker must not report itself idle before the compensation has run.
+    """
+    clock = FakeClock()
+    store = Store(str(tmp_path / "engine.db"))
+    ledger = Ledger(str(tmp_path / "ledger.db"))
+    set_ledger(ledger)
+    wf = Client(store, clock).start("order", dict(ORDER), workflow_id="wf")
+    faults = _DieAfterShipping(ledger, wf)
+    crashes = 0
+    while True:
+        try:
+            drain(store, clock, Worker(Store(store.path), registry, clock=clock, faults=faults))
+            break
+        except SimulatedCrash:
+            crashes += 1
+    set_ledger(None)
+    assert crashes == 4  # the retry policy's max_attempts
+    assert store.get_workflow(wf)["result"]["status"] == "compensated"
+    assert [k for k, _, _ in ledger.effects(wf)] == ["reserve", "charge", "ship", "refund", "release"]

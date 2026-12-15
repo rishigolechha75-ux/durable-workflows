@@ -96,6 +96,7 @@ class Store:
 
     def __init__(self, path: str, synchronous: str = "FULL"):
         self.path = path
+        self.final_timeouts = 0  # activities failed here because their last attempt's lease expired
         self.conn = sqlite3.connect(path, timeout=30.0, isolation_level=None, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
@@ -269,6 +270,7 @@ class Store:
                     self._fail_final(c, row["wf_id"], row["cmd"], row["name"],
                                      {"type": "Timeout", "message": "activity lease expired"},
                                      row["attempt"], now)
+                    self.final_timeouts += 1
                     continue
                 attempt = row["attempt"] + 1
                 c.execute(

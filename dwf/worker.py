@@ -115,9 +115,11 @@ class Worker:
 
     # --------------------------------------------------------------- activities
     def process_activity(self) -> bool:
+        timeouts = self.store.final_timeouts
         claim = self.store.claim_activity(self.worker_id, self.clock.now())
         if claim is None:
-            return False
+            # Recording a final timeout wakes the workflow, so it counts as work done.
+            return self.store.final_timeouts > timeouts
         self.faults.hit("activity.after_claim")
         self.stats["activity_attempts"] += 1
         self._run_activity(claim)
