@@ -6,9 +6,9 @@
       "sticky": true,
       "decisions": 11,
       "events_loaded": 11,
-      "decision_time_s": 0.0014,
-      "mean_decision_ms": 0.1295,
-      "total_time_s": 0.0026
+      "decision_time_s": 0.0015,
+      "mean_decision_ms": 0.1381,
+      "total_time_s": 0.0029
     },
     {
       "n_activities": 10,
@@ -16,7 +16,7 @@
       "decisions": 11,
       "events_loaded": 121,
       "decision_time_s": 0.0018,
-      "mean_decision_ms": 0.166,
+      "mean_decision_ms": 0.1644,
       "total_time_s": 0.0031
     },
     {
@@ -24,90 +24,90 @@
       "sticky": true,
       "decisions": 51,
       "events_loaded": 51,
-      "decision_time_s": 0.0061,
-      "mean_decision_ms": 0.1195,
-      "total_time_s": 0.0117
+      "decision_time_s": 0.0066,
+      "mean_decision_ms": 0.13,
+      "total_time_s": 0.0131
     },
     {
       "n_activities": 50,
       "sticky": false,
       "decisions": 51,
       "events_loaded": 2601,
-      "decision_time_s": 0.0119,
-      "mean_decision_ms": 0.2338,
-      "total_time_s": 0.0177
+      "decision_time_s": 0.0125,
+      "mean_decision_ms": 0.2447,
+      "total_time_s": 0.019
     },
     {
       "n_activities": 100,
       "sticky": true,
       "decisions": 101,
       "events_loaded": 101,
-      "decision_time_s": 0.0116,
-      "mean_decision_ms": 0.1146,
-      "total_time_s": 0.0221
+      "decision_time_s": 0.0117,
+      "mean_decision_ms": 0.1157,
+      "total_time_s": 0.0231
     },
     {
       "n_activities": 100,
       "sticky": false,
       "decisions": 101,
       "events_loaded": 10201,
-      "decision_time_s": 0.0341,
-      "mean_decision_ms": 0.3376,
-      "total_time_s": 0.0446
+      "decision_time_s": 0.0353,
+      "mean_decision_ms": 0.3491,
+      "total_time_s": 0.0467
     },
     {
       "n_activities": 250,
       "sticky": true,
       "decisions": 251,
       "events_loaded": 251,
-      "decision_time_s": 0.0256,
-      "mean_decision_ms": 0.102,
-      "total_time_s": 0.049
+      "decision_time_s": 0.0261,
+      "mean_decision_ms": 0.1038,
+      "total_time_s": 0.0507
     },
     {
       "n_activities": 250,
       "sticky": false,
       "decisions": 251,
       "events_loaded": 63001,
-      "decision_time_s": 0.1658,
-      "mean_decision_ms": 0.6605,
-      "total_time_s": 0.1896
+      "decision_time_s": 0.1741,
+      "mean_decision_ms": 0.6934,
+      "total_time_s": 0.1994
     },
     {
       "n_activities": 500,
       "sticky": true,
       "decisions": 501,
       "events_loaded": 501,
-      "decision_time_s": 0.0493,
-      "mean_decision_ms": 0.0985,
-      "total_time_s": 0.0945
+      "decision_time_s": 0.05,
+      "mean_decision_ms": 0.0998,
+      "total_time_s": 0.0966
     },
     {
       "n_activities": 500,
       "sticky": false,
       "decisions": 501,
       "events_loaded": 251001,
-      "decision_time_s": 0.6074,
-      "mean_decision_ms": 1.2124,
-      "total_time_s": 0.6535
+      "decision_time_s": 0.641,
+      "mean_decision_ms": 1.2795,
+      "total_time_s": 0.6907
     },
     {
       "n_activities": 1000,
       "sticky": true,
       "decisions": 1001,
       "events_loaded": 1001,
-      "decision_time_s": 0.0972,
-      "mean_decision_ms": 0.0971,
-      "total_time_s": 0.1863
+      "decision_time_s": 0.0992,
+      "mean_decision_ms": 0.0991,
+      "total_time_s": 0.1908
     },
     {
       "n_activities": 1000,
       "sticky": false,
       "decisions": 1001,
       "events_loaded": 1002001,
-      "decision_time_s": 2.4775,
-      "mean_decision_ms": 2.475,
-      "total_time_s": 2.5727
+      "decision_time_s": 2.5291,
+      "mean_decision_ms": 2.5266,
+      "total_time_s": 2.6322
     }
   ]
 }
