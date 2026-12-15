@@ -1,8 +1,8 @@
-# Walkthrough
+# How it works
 
-A guide to understanding this project well enough to explain and defend it.
+Longer notes on the design: why it's built this way, what was tested, and where it falls short.
 
-## 1. The problem
+## The problem
 
 Take an online order: reserve stock, charge the card, wait an hour, ship. The program can
 die between any two lines. After a restart, what should it do?
@@ -13,16 +13,14 @@ die between any two lines. After a restart, what should it do?
 - Then add retries, the one-hour wait, a refund path and a second server, and the simple
   script becomes a fragile state machine spread over queues, cron jobs and status columns.
 
-Durable execution moves that machinery into an engine. You write straight-line code. The
-engine makes it behave as though the process never died.
+Durable execution moves all of that into an engine, so you can go back to writing the steps
+in order as if the process never died.
 
-Two facts are worth holding on to from the start:
+The engine can make the workflow's own state survive exactly. It can't promise that something
+outside, like a card charge, happens exactly once. Steps may run more than once, and
+idempotency keys are what make the repeats harmless.
 
-1. The engine makes the *workflow's state* survive exactly.
-2. It cannot make an *external effect* happen exactly once. Effects are at-least-once, and
-   idempotency keys turn that into "effectively once".
-
-## 2. Architecture and data flow
+## Architecture and data flow
 
 There are three kinds of code:
 
@@ -59,12 +57,12 @@ event 5:
    replayer emits `TimerStarted` and stops.
 6. The store appends event 6 and inserts the timer row in one transaction.
 
-The generator's local variables were rebuilt without being stored anywhere. That is the
-whole trick.
+Nothing saved the generator's local variables. They came back because the same code ran
+again with the same answers.
 
-## 3. File-by-file tour
+## File-by-file tour
 
-Read in this order.
+This is a good order to read them in.
 
 **`dwf/commands.py`**: the vocabulary. Each command has a `signature()`, its kind plus name
 and a hash of its arguments. `SimulatedCrash` extends `BaseException` so that a stray
@@ -73,7 +71,7 @@ and a hash of its arguments. `SimulatedCrash` extends `BaseException` so that a 
 **`dwf/context.py`**: what workflow authors call. `now()`, `random()` and `uuid()` are side
 effects: evaluated once, recorded, and returned unchanged on replay.
 
-**`dwf/replay.py`**: the core.
+**`dwf/replay.py`**: the part that does the replaying.
 - `apply()` turns events into lookup tables: what was scheduled, what was resolved, which
   signals are waiting.
 - `advance()` drives the generator until it blocks or finishes.
@@ -99,7 +97,7 @@ would prove nothing.
 **`bench/`**: `crash_matrix.py` (simulated crashes and baselines), `sigkill.py` (real
 processes), `replay_cost.py` (the cache).
 
-## 4. Design decisions and trade-offs
+## Design decisions and trade-offs
 
 **Replay code, or store state?** Step Functions stores a position in a declared state
 machine. Replay lets you use normal loops, `try/except` and variables, at the price of
@@ -127,7 +125,7 @@ deployment mistake into lost work.
 suspended generator makes each decision proportional to the new events only. Losing the cache
 is always safe.
 
-## 5. How the evaluation works
+## How the evaluation works
 
 **Crash matrix.** Run once without a crash and count the hits at each crash point. Then, for
 each hit, run again and crash exactly there. That gives 12 scenarios for a normal order and 17
@@ -141,16 +139,16 @@ durable steps:
 | **activity executed, not recorded** | **3 in 3** |
 | timer due, not fired | 0 in 1 |
 
-All the duplicates come from one row. That is the main finding.
+All the duplicates come from that one row.
 
-**Baselines.** The checkpoint script with idempotency keys also scores 9 out of 9. It was
-included on purpose: it shows that the keys give the correctness, and that the engine's value
-is the rest (timers, retries, compensation, takeover). Say this before an interviewer does.
+**Baselines.** The checkpoint script with idempotency keys also scores 9 out of 9. It's in
+there to keep the comparison fair: the keys are what prevent double charges, and the engine
+earns its place through timers, retries, refunds and takeover.
 
 **Random crashes.** This covers what single crashes miss: several crashes in one run and
 workflows interleaving. Without keys 806 of 1000 workflows were correct; with keys, 1000.
 
-**SIGKILL.** This checks that the simulation is honest. A real kill can land mid-transaction.
+**SIGKILL.** Simulated crashes only land where I put them. A real kill can land mid-transaction.
 42 kills led to 11 extra activity calls and no wrong ledger entries.
 
 **A bug the tests found.** Crashing on every allowed attempt showed that a worker which
@@ -158,7 +156,7 @@ recorded a final timeout reported itself idle, although it had just made a workf
 A long-running worker recovered on its next poll; `run_until_idle` stopped early. The
 regression test is the last one in `tests/test_crash.py`.
 
-## 6. Interview questions
+## Questions that come up
 
 1. **What is durable execution?** Running code so that its progress survives process
    failure. Each step's result is logged, and state is rebuilt by re-running the code against
@@ -215,7 +213,7 @@ regression test is the last one in `tests/test_crash.py`.
     instrumented points, so I can't claim more than that from it. The SIGKILL test has no such
     list, and it agrees. Neither covers power loss.
 
-## 7. Study further
+## Further reading
 
 - Temporal documentation on workflows and determinism: https://docs.temporal.io/workflows
 - Garcia-Molina and Salem, "Sagas" (1987): https://dl.acm.org/doi/10.1145/38713.38742
@@ -227,7 +225,7 @@ regression test is the last one in `tests/test_crash.py`.
   https://learn.microsoft.com/azure/azure-functions/durable/durable-functions-code-constraints
 - Stripe on idempotent requests: https://docs.stripe.com/api/idempotent_requests
 
-## 8. Exercises
+## Things to try
 
 1. Remove the sequence check in `commit_decision()`. Which test fails, and why?
 2. Add activity heartbeats, so that long activities can extend their lease.

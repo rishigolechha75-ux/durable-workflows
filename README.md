@@ -1,218 +1,142 @@
 # durable-workflows
 
-A small durable execution engine, written from scratch in Python on SQLite. You write a
-multi-step process as an ordinary generator function. The engine records every step in an
-event log, so if the process is killed at any point, another worker rebuilds the function's
-state by replaying the log and carries on from where it stopped.
+A small workflow engine in Python and SQLite that survives being killed halfway through.
 
-This is the idea behind systems such as Temporal, AWS Step Functions and Azure Durable
-Functions, reduced to about 1,300 lines so the mechanism can be read in one sitting. The
-focus is on testing it: crashes are injected at every instrumented point between two durable
-steps, worker processes are killed with SIGKILL under load, and an external ledger is
-audited for lost or repeated effects.
+Say an order has to reserve stock, charge a card, wait an hour and then ship. If the server
+dies after the charge, you don't want to start over and charge the card again. Here you write
+those steps as a normal Python generator, and the engine logs each one as it finishes. When a
+worker dies, another one replays the log to get back to the same line and carries on.
+
+Temporal and Azure Durable Functions work on the same idea. This version is about 1,300 lines,
+because I wanted to see how the core of it works without the rest of a production system in
+the way.
 
 ```python
 @registry.workflow
 def order(ctx, req):
     yield ctx.activity("reserve_stock", req["order_id"], req["qty"])
     yield ctx.activity("charge_card", req["order_id"], req["amount"])
-    yield ctx.sleep(3600)                      # durable timer: survives restarts
+    yield ctx.sleep(3600)                      # still fires if every worker restarts
     try:
         yield ctx.activity("ship", req["order_id"], req["address"])
-    except ActivityFailure:                    # saga: undo what was done
+    except ActivityFailure:                    # couldn't ship, so undo the rest
         yield ctx.gather(ctx.activity("refund", req["order_id"], req["amount"]),
                          ctx.activity("release_stock", req["order_id"], req["qty"]))
 ```
 
-## Results
+## Trying it
 
-### One crash at every crash point
-
-Each scenario runs an order (reserve, charge, wait, ship) with one crash injected at one
-exact point, then restarts with an empty worker. "Correct" means the order finished and the
-ledger holds each effect exactly once. Source: `reports/crash_matrix.json`.
-
-| Approach | Crash scenarios | Correct | Duplicate effects | Lost effects |
-|---|---|---|---|---|
-| Script, restarted from the top | 6 | 1 | 9 | 0 |
-| Script with a checkpoint after each step | 9 | 6 | 3 | 0 |
-| Script with checkpoints and idempotency keys | 9 | 9 | 0 | 0 |
-| Engine, order ships | 12 | 9 | 3 | 0 |
-| Engine with idempotency keys, order ships | 12 | 12 | 0 | 0 |
-| Engine, shipping fails and is compensated | 17 | 13 | 4 | 0 |
-| Engine with idempotency keys, compensated | 17 | 17 | 0 | 0 |
-
-![crash matrix](reports/crash_matrix.png)
-
-- **The engine alone does not give exactly-once effects.** Every duplicate comes from one
-  window: the effect has happened but its result is not recorded yet. No engine can close
-  that window by itself, because the external system is outside its transaction.
-- **Idempotency keys close the window, not the engine.** A linear script with checkpoints
-  and keys is just as correct here. What the engine adds is everything that script lacks:
-  retries with backoff, durable timers, signals, parallel steps, compensation, takeover by
-  another worker, and a stable key supplied for each step.
-
-### Random crashes
-
-200 seeded runs of 5 concurrent orders, up to 4 crashes per run, 716 crashes in total.
-
-| Approach | Workflows correct | Duplicate effects | Lost effects |
-|---|---|---|---|
-| Engine | 806 / 1000 | 196 | 0 |
-| Engine with idempotency keys | 1000 / 1000 | 0 | 0 |
-
-### Real processes and SIGKILL
-
-2,000 orders with a 50 ms durable timer each, idempotency keys on. Apple M5, Python 3.11,
-SQLite WAL with `synchronous=FULL`. Source: `reports/sigkill.json`.
-
-| Worker processes | SIGKILLs | Workflows correct | Duplicates | Lost | Activity calls | Workflows/s |
-|---|---|---|---|---|---|---|
-| 1 | 0 | 2000 / 2000 | 0 | 0 | 6000 | 634.95 |
-| 2 | 0 | 2000 / 2000 | 0 | 0 | 6000 | 664.34 |
-| 4 | 0 | 2000 / 2000 | 0 | 0 | 6000 | 650.51 |
-| 4, one killed every 0.1 s | 42 | 2000 / 2000 | 0 | 0 | 6011 | 470.03 |
-
-- The kills caused 11 repeated activity calls. The ledger absorbed all of them.
-- **Adding workers does not add throughput.** SQLite allows one writer at a time and these
-  activities do almost no work, so the write lock is the bottleneck. More workers would help
-  when activities spend their time waiting on slow external calls.
-- Each row is a single run. Throughput on this laptop varied a lot between runs (the
-  single-worker case ranged from about 370 to 635 workflows/s), so read these as an order of
-  magnitude. The correctness columns were the same every time.
-
-### Cost of replay
-
-A workflow of n sequential activities. Without a cache, every decision replays the whole
-history. The "sticky" cache keeps the suspended generator in memory and loads only new
-events. Best of 3 runs, `synchronous=NORMAL`. Source: `reports/replay_cost.json`.
-
-| Activities | Events loaded, cached | Events loaded, full replay | Mean decision, cached | Mean decision, full replay |
-|---|---|---|---|---|
-| 10 | 11 | 121 | 0.1381 ms | 0.1644 ms |
-| 100 | 101 | 10,201 | 0.1157 ms | 0.3491 ms |
-| 1000 | 1,001 | 1,002,001 | 0.0991 ms | 2.5266 ms |
-
-![replay cost](reports/replay_cost.png)
-
-The cache is only an optimisation. A test checks that cached and uncached workers write
-identical histories.
-
-## Architecture
-
-```mermaid
-flowchart LR
-    C[Client / CLI / HTTP API] -->|start, signal| S[(SQLite store<br/>events, workflows,<br/>activity tasks, timers)]
-    subgraph W[Worker, any number of processes]
-        D[Decision loop] --> R[Replayer<br/>re-runs workflow code]
-        A[Activity loop] --> F[Activity functions]
-        T[Timer loop]
-    end
-    S -->|lease + fencing token| D
-    R -->|new events, one transaction| S
-    S -->|lease + attempt number| A
-    F -->|result or error| S
-    T -->|fire due timers| S
-    F -->|idempotency key| X[External systems]
-```
-
-## How it works
-
-1. **Workflows yield commands.** `ctx.activity(...)`, `ctx.sleep(...)`, `ctx.wait_signal(...)`
-   and `ctx.gather(...)` return descriptions of work. They perform no I/O.
-2. **A decision replays history.** The worker re-runs the generator, answering each command
-   with its recorded result. At the first command without a result it stops and appends the
-   new events and tasks in one transaction.
-3. **Activities run at least once.** A worker leases a task. If it dies, the lease expires
-   and another worker retries. `actx.idempotency_key` is the same for every attempt.
-4. **Stale workers are fenced off.** Each claim carries an increasing token. A paused worker
-   that wakes up after its lease expired cannot commit.
-5. **Changed code is detected.** Each command's signature is stored. If replay yields a
-   different command, the workflow is parked with a `NonDeterminismError` and can resume
-   once the code is fixed.
-
-## Setup
-
-Python 3.11 or 3.12. The engine itself uses only the standard library; FastAPI is for the
-HTTP API.
+Needs Python 3.11 or 3.12.
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
+
+python -m dwf --db dwf.db start order '{"order_id": "o1", "qty": 1, "amount": 10}' --id demo
+python -m dwf --db dwf.db worker --app examples.orders --seconds 2
+python -m dwf --db dwf.db history demo
 ```
 
-## Run
+`history` prints the event log, which is the easiest way to see what the engine is doing. To
+watch it recover, start a worker without `--seconds`, `kill -9` it in the middle of an order
+and start another.
+
+Workflows can also wait for a signal from outside:
 
 ```bash
-# start workflows, send a signal, then let a worker run them for 2 seconds
-python -m dwf --db dwf.db start order '{"order_id": "o1", "qty": 1, "amount": 10}' --id demo
 python -m dwf --db dwf.db start approval '{"order_id": "o2", "amount": 25}' --id appr
 python -m dwf --db dwf.db signal appr approve '{"ok": true}'
 python -m dwf --db dwf.db worker --app examples.orders --seconds 2
-python -m dwf --db dwf.db history demo
 python -m dwf --db dwf.db status appr
+```
 
-# HTTP API with an embedded worker
-python -m dwf --db dwf.db serve --app examples.orders --port 8000
+There's an HTTP API with a worker built in (`python -m dwf --db dwf.db serve --app
+examples.orders`), or use Docker:
+
+```bash
+docker build -t durable-workflows . && docker run -p 8000:8000 durable-workflows
 curl -X POST localhost:8000/workflows -H 'content-type: application/json' \
   -d '{"type": "chain", "input": 3, "id": "c1"}'
 curl localhost:8000/workflows/c1
-
-# Docker
-docker build -t durable-workflows . && docker run -p 8000:8000 durable-workflows
 ```
 
-To see recovery by hand, run a worker without `--seconds`, `kill -9` it part-way through an
-order, and start another one.
+## Does it actually recover?
 
-## Tests and benchmarks
+Most of the work here went into testing that. There are four places in the worker where a crash
+could land between two saved steps. The crash test runs an order once to count how often each is
+reached, then runs it again for every one of those moments, crashing right there and restarting
+with a fresh worker. Afterwards it checks a separate ledger database, standing in for the
+payment and shipping systems, for anything missing or done twice.
+
+| | Crashes tried | Came out right | Effects done twice |
+|---|---|---|---|
+| Plain script, rerun from the top | 6 | 1 | 9 |
+| Script that saves its progress | 9 | 6 | 3 |
+| Same script, with idempotency keys | 9 | 9 | 0 |
+| Engine, order ships | 12 | 9 | 3 |
+| Engine with keys, order ships | 12 | 12 | 0 |
+| Engine, shipping fails and gets refunded | 17 | 13 | 4 |
+| Engine with keys, shipping fails | 17 | 17 | 0 |
+
+Nothing was ever lost, but without idempotency keys things do get done twice. It always happens
+in the same gap: the card has been charged, and the worker dies before writing that down. The
+engine can't fix this alone, since the payment system isn't part of its transaction. What it can
+do is hand each step a key that stays the same across retries, so the other side can ignore the
+repeat.
+
+Row three matters too. A simple script with saved progress and keys gets the same score, so the
+keys are what stop the double charge. The engine is worth having for the things that script
+doesn't do: retries, long waits, signals, parallel steps, refunds, and another worker
+picking up where a dead one left off.
+
+Two more tests go beyond a single crash:
+
+- 1,000 orders with crashes at random moments (716 in total). All 1,000 came out right with
+  keys, and 806 without.
+- 2,000 orders on four real worker processes, with one killed by SIGKILL every 0.1 s. After 42
+  kills all 2,000 were correct. The kills led to 11 repeated calls, which the ledger ignored.
+
+## Speed
+
+On an Apple M5 it gets through roughly 370 to 660 orders a second, depending on the run. One
+worker, two or four made no real difference (635, 664 and 651 in the saved run). SQLite only
+lets one process write at a time, and these example steps finish instantly, so the workers
+spend their time queueing for the database.
+
+Replaying the log on every step gets slow as it grows. Workers therefore keep paused workflows
+in memory and only read new events. For a 1,000-step workflow that takes a step from 2.53 ms to
+0.10 ms. Throwing that cache away is always safe.
+
+![replay cost](reports/replay_cost.png)
+
+Raw numbers are in `reports/`. To rerun them:
 
 ```bash
 python -m pytest              # 56 tests
-python -m bench.crash_matrix  # every crash point, plus random crashes
+python -m bench.crash_matrix
 python -m bench.replay_cost
-python -m bench.sigkill       # real processes
+python -m bench.sigkill
 ```
 
-CI runs the tests and the crash matrix on Python 3.11 and 3.12, then builds the Docker image
-and completes a workflow inside the container.
+## What it doesn't do
 
-## Project structure
+- It runs on one machine, because of SQLite.
+- If a worker dies right after shipping on every allowed attempt, the workflow decides shipping
+  failed and refunds an order that did go out. There's a test showing this at the bottom of
+  `tests/test_crash.py`. More retries make it rarer, but only checking with the shipping system
+  would fix it.
+- I tested killed processes, not power cuts or a corrupted disk.
+- A step that runs past its timeout gets retried even if the first copy is still going. There
+  are no heartbeats.
+- If you change the code of a workflow that's already running, it gets parked with an error
+  until the code matches its history again. There's no versioning.
+- The HTTP API has no login.
+- Anything passed between steps has to be JSON.
 
-```
-dwf/
-  commands.py   commands a workflow can yield, retry policy, errors
-  context.py    the ctx object passed to workflows
-  replay.py     deterministic replayer
-  store.py      SQLite event log, leases, fencing, timers
-  worker.py     decision, activity and timer loops; sticky cache
-  faults.py     crash injection
-  client.py  registry.py  clock.py  cli.py  api.py
-examples/       order saga, approval flow, external ledger
-bench/          crash matrix, replay cost, SIGKILL test
-reports/        JSON results and charts
-tests/
-```
+## Where things are
 
-`WALKTHROUGH.md` explains the design in depth.
+`dwf/replay.py` is the interesting file and `dwf/store.py` is the one that has to be right. The
+order example is in `examples/orders.py`, and the crash tests are in `bench/` and `tests/`.
+[WALKTHROUGH.md](WALKTHROUGH.md) goes through the design in more detail.
 
-## Limitations
-
-- **One machine.** SQLite gives one writer and one host. A distributed version would need a
-  server database or sharding by workflow id.
-- **"Timed out" does not mean "did not happen".** If a worker dies after the effect on every
-  allowed attempt, the workflow sees a failure and compensates, although the effect took
-  place. `tests/test_crash.py` demonstrates this: an order is shipped and then refunded.
-  Real systems handle it with many retries and reconciliation.
-- **Process crashes only.** SIGKILL is tested; power loss and disk corruption are not.
-- **No heartbeats.** An activity that outlives its timeout is retried while the first copy
-  may still be running.
-- **No versioning or history truncation.** Changing a running workflow's code parks it, and
-  histories grow without limit.
-- **No authentication** on the HTTP API, and no child workflows, cancellation or nested
-  `gather`.
-- Values passed between steps must be JSON-serialisable.
-
-## License
-
-MIT
+MIT licensed.
