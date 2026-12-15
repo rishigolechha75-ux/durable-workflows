@@ -17,6 +17,14 @@
       "lost_effects": 0,
       "raw_calls": 30
     },
+    "checkpoint+idem": {
+      "scenarios": 9,
+      "completed_correctly": 9,
+      "scenarios_with_duplicates": 0,
+      "duplicate_effects": 0,
+      "lost_effects": 0,
+      "raw_calls": 30
+    },
     "engine [shipped]": {
       "scenarios": 12,
       "completed_correctly": 9,

@@ -1,4 +1,4 @@
-"""Exhaustive crash-point evaluation: the engine vs two hand-rolled baselines.
+"""Exhaustive crash-point evaluation: the engine vs three hand-rolled baselines.
 
 For every place a process can die between two durable steps we run the order
 saga once with a crash injected exactly there, restart a fresh worker (empty
@@ -13,8 +13,9 @@ Approaches compared (same 3-step order: reserve -> charge -> ship):
 1. restart        - plain script, rerun from the top after a crash
 2. checkpoint     - script that stores "last completed step" in SQLite after
                     each step and resumes after it (the usual hand-rolled fix)
-3. engine         - this engine, activities NOT deduplicated (at-least-once)
-4. engine+idem    - this engine, activities dedupe on ActivityContext.idempotency_key
+3. checkpoint+idem - the checkpoint script, with each effect deduplicated by the ledger
+4. engine         - this engine, activities NOT deduplicated (at-least-once)
+5. engine+idem    - this engine, activities dedupe on ActivityContext.idempotency_key
 
 Run:  python -m bench.crash_matrix   (writes reports/crash_matrix.json)
 """
@@ -133,10 +134,10 @@ class Crash(Exception):
     pass
 
 
-def run_script(workdir: Path, crash: Optional[Tuple[int, str]], checkpoint: bool) -> dict:
+def run_script(workdir: Path, crash: Optional[Tuple[int, str]], checkpoint: bool, dedupe: bool = False) -> dict:
     """Linear script, optionally with a step checkpoint. crash=(step, where)."""
     workdir.mkdir(parents=True, exist_ok=True)
-    ledger = Ledger(str(workdir / "ledger.db"), dedupe=False)
+    ledger = Ledger(str(workdir / "ledger.db"), dedupe=dedupe)
     ck = sqlite3.connect(str(workdir / "ck.db"), isolation_level=None)
     ck.execute("CREATE TABLE IF NOT EXISTS ck (id INTEGER PRIMARY KEY, done INTEGER)")
     ck.execute("INSERT OR IGNORE INTO ck VALUES (1, -1)")
@@ -147,7 +148,7 @@ def run_script(workdir: Path, crash: Optional[Tuple[int, str]], checkpoint: bool
             kind, amount = STEPS[i]
             if inject and crash == (i, "before_effect"):
                 raise Crash
-            ledger.apply(kind, "wf", amount, None)
+            ledger.apply(kind, "wf", amount, f"wf:{i}")
             if inject and crash == (i, "after_effect"):
                 raise Crash
             if checkpoint:
@@ -186,8 +187,9 @@ def main(out: str = "reports/crash_matrix.json") -> Dict:
     report: Dict = {"workflow": "order saga (reserve -> charge -> durable timer -> ship)", "approaches": {}}
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp)
-        for name, ck in (("restart", False), ("checkpoint", True)):
-            res = [run_script(base / f"{name}-{i}", sc, ck) for i, sc in enumerate(script_scenarios(ck))]
+        for name, ck, dd in (("restart", False, False), ("checkpoint", True, False),
+                             ("checkpoint+idem", True, True)):
+            res = [run_script(base / f"{name}-{i}", sc, ck, dd) for i, sc in enumerate(script_scenarios(ck))]
             report["approaches"][name] = summarise(res)
         per_point: Dict = {}
         for variant in ("shipped", "compensated"):

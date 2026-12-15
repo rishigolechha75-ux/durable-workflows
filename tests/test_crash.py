@@ -41,3 +41,10 @@ def test_baselines_behave_as_documented(tmp_path):
     assert sum(r["duplicates"] for r in restart) == 9
     # checkpointing only leaks in the effect -> checkpoint window
     assert [r["duplicates"] for r in ck] == [0, 1, 0] * 3
+
+
+def test_checkpoint_script_with_idempotency_keys_is_also_correct(tmp_path):
+    """The keys, not the engine, close the effect -> record window."""
+    for i, sc in enumerate(script_scenarios(True)):
+        r = run_script(tmp_path / f"ci{i}", sc, True, dedupe=True)
+        assert r["duplicates"] == 0 and r["lost"] == 0, sc
