@@ -1,11 +1,11 @@
 """Command line interface.
 
-    python -m dwf worker  --db dwf.db --app examples.orders [--seconds N]
-    python -m dwf start   --db dwf.db order '{"order_id": "o1", "qty": 1, "amount": 10}'
-    python -m dwf status  --db dwf.db <workflow-id>
-    python -m dwf history --db dwf.db <workflow-id>
-    python -m dwf signal  --db dwf.db <workflow-id> approve '{"ok": true}'
-    python -m dwf serve   --db dwf.db --app examples.orders --port 8000
+    python -m dwf --db dwf.db worker  --app examples.orders [--seconds N]
+    python -m dwf --db dwf.db start   order '{"order_id": "o1", "qty": 1, "amount": 10}'
+    python -m dwf --db dwf.db status  <workflow-id>
+    python -m dwf --db dwf.db history <workflow-id>
+    python -m dwf --db dwf.db signal  <workflow-id> approve '{"ok": true}'
+    python -m dwf --db dwf.db serve   --app examples.orders --port 8000
 """
 from __future__ import annotations
 

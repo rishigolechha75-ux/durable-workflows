@@ -19,6 +19,7 @@ decision replays the full history, which costs O(history) per decision.
 """
 from __future__ import annotations
 
+import json
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from .commands import (
@@ -182,7 +183,9 @@ class Replayer:
         elif isinstance(cmd, SignalCmd):
             out.append(("SignalWaitStarted", {"cmd": idx, "sig": sig, "name": cmd.name}))
         else:  # side effect: evaluate exactly once, now
-            value = cmd.fn()
+            # Round-trip through JSON so the live run sees exactly what a replay will see
+            # (tuples become lists, integer dict keys become strings).
+            value = json.loads(json.dumps(cmd.fn()))
             self.resolutions[idx] = Resolution(True, value)
             out.append(("SideEffectRecorded", {"cmd": idx, "sig": sig, "value": value}))
         return idx

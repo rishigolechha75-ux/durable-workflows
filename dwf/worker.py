@@ -7,6 +7,7 @@ suspended workflow generators, which is purely a performance optimisation.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import socket
@@ -100,6 +101,11 @@ class Worker:
             self.stats["conflict"] += 1
             self.store.release_decision(claim.wf_id, claim.token)
             return True  # replayer state is now ahead of the store: drop it
+        except (TypeError, ValueError) as exc:  # arguments or result that JSON cannot encode
+            log.error("cannot store decision for %s: %s", claim.wf_id, exc)
+            self.stats["decision_error"] += 1
+            self.store.release_decision(claim.wf_id, claim.token, retry_at=now + 5.0, error=error_dict(exc))
+            return True
         self.stats["decisions"] += 1
         if self.sticky and not rep.done:
             self.cache[claim.wf_id] = rep
@@ -133,6 +139,14 @@ class Worker:
             self.stats["activity_errors"] += 1
             return
         self.faults.hit("activity.after_execute")
+        try:
+            json.dumps(result)
+        except (TypeError, ValueError) as exc:
+            # The side effect already happened: a retry would only repeat it.
+            error = {"type": type(exc).__name__, "message": f"activity result is not JSON serialisable: {exc}"}
+            self.store.fail_activity(claim, error, retryable=False, now=self.clock.now())
+            self.stats["activity_errors"] += 1
+            return
         if not self.store.complete_activity(claim, result, self.clock.now()):
             self.stats["stale_completion"] += 1
 
